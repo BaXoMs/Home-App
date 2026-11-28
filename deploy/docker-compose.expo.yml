@@ -1,0 +1,15 @@
+services:
+  home-app-expo:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.expo
+    container_name: home-app-expo
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    mem_limit: 700m
+    environment:
+      - REACT_NATIVE_PACKAGER_HOSTNAME=100.120.34.14
+      - EXPO_NO_TELEMETRY=1
+    ports:
+      - "8085:8085"

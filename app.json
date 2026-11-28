@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Home-App · Nuestro Hogar",
+    "slug": "home-app-nuestro-hogar",
+    "scheme": "homeapp",
+    "version": "2.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#FBF9F5"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#C85A32"
+      }
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}

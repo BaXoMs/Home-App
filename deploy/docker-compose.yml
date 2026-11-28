@@ -1,0 +1,11 @@
+services:
+  home-app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: home-app
+    restart: unless-stopped
+    ports:
+      - "3005:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
