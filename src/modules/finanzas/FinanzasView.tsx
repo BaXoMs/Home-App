@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WARM_THEME } from '../../shared/theme/warm-theme';
+import { usePersistedState } from '../../shared/storage/local-store';
 import { ResponsiveLayoutProfile } from '../../shared/layout/responsive-layout.service';
 import {
   calcAvalanche,
@@ -19,13 +20,14 @@ import {
   ServicioFijo,
   TarjetaCredito,
 } from './domain/finanzas-engine';
+import { HomeUser } from '../metas/domain/shared-goals.service';
 
 export interface HouseholdExpense {
   id: string;
   description: string;
   amount: number;
   category: 'Supermercado' | 'Servicios' | 'Hogar' | 'Plantas y Acuario' | 'Ocio';
-  paidBy: 'Sofi' | 'Alex';
+  paidBy: HomeUser;
   dateLabel: string;
   banco?: string;
 }
@@ -35,14 +37,16 @@ type FinanceSubTab = 'movimientos' | 'tarjetas' | 'avalancha' | 'presupuesto';
 interface FinanzasViewProps {
   layout: ResponsiveLayoutProfile;
   monthlyBudget: number;
+  onUpdateMonthlyBudget: (val: number) => void;
   expenses: HouseholdExpense[];
-  activeUser: 'Sofi' | 'Alex';
+  activeUser: HomeUser;
   onAddExpense: (exp: Omit<HouseholdExpense, 'id' | 'dateLabel'>) => void;
 }
 
 export const FinanzasView: React.FC<FinanzasViewProps> = ({
   layout,
   monthlyBudget,
+  onUpdateMonthlyBudget,
   expenses,
   activeUser,
   onAddExpense,
@@ -50,6 +54,9 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   const [subTab, setSubTab] = useState<FinanceSubTab>('movimientos');
   const [desc, setDesc] = useState('');
   const [amountStr, setAmountStr] = useState('');
+  const [budgetInput, setBudgetInput] = useState(
+    monthlyBudget > 0 ? String(monthlyBudget) : ''
+  );
   const [category, setCategory] =
     useState<HouseholdExpense['category']>('Supermercado');
 
@@ -57,55 +64,30 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
   const [notifText, setNotifText] = useState('');
   const [parseFeedback, setParseFeedback] = useState<string | null>(null);
 
-  // Credit Cards (TDC) & Debt Avalanche state
-  const [tarjetas] = useState<Record<string, TarjetaCredito>>({
-    'Nu Crédito': {
-      s: 6400,
-      l: 25000,
-      m: 420,
-      pngi: 6400,
-      r: 65,
-      cat: 92,
-      co: 15,
-      pa: 25,
-    },
-    'BBVA Azul': {
-      s: 3800,
-      l: 32000,
-      m: 280,
-      pngi: 3800,
-      r: 44,
-      cat: 58,
-      co: 5,
-      pa: 20,
-    },
-  });
+  // Strictly PRIVATE per-user TDCs & Fixed Services (starts clean, never shared)
+  const [tarjetas, setTarjetas] = usePersistedState<Record<string, TarjetaCredito>>(
+    `@homeapp_tarjetas_v2_${activeUser}`,
+    {}
+  );
   const [pagoAvalancha, setPagoAvalancha] = useState(2500);
+  const [showAddTdc, setShowAddTdc] = useState(false);
+  const [tdcName, setTdcName] = useState('');
+  const [tdcSaldo, setTdcSaldo] = useState('');
+  const [tdcLimite, setTdcLimite] = useState('');
+  const [tdcCat, setTdcCat] = useState('65');
 
-  // Fixed Services & Budget Items
-  const [serviciosFijos, setServiciosFijos] = useState<ServicioFijo[]>([
-    { id: 's1', n: 'Fibra Totalplay', monto: 780, dia: 5, cat: 'Servicios', pagado: true },
-    { id: 's2', n: 'Electricidad CFE (Bimestral)', monto: 1100, dia: 14, cat: 'Servicios', pagado: false },
-    { id: 's3', n: 'Agua y Predial', monto: 340, dia: 20, cat: 'Servicios', pagado: false },
-  ]);
-
-  const partidasPresupuesto: PartidaPresupuesto[] = [
-    { id: 1, n: 'Despensa y Súper', monto: 1900, freq: 'semanal', cat: 'Supermercado' },
-    { id: 2, n: 'Servicios del Hogar', monto: 2200, freq: 'mensual', cat: 'Servicios' },
-    { id: 3, n: 'Jardín y Acuario', monto: 650, freq: 'quincenal', cat: 'Plantas y Acuario' },
-    { id: 4, n: 'Salidas y Ocio', monto: 1200, freq: 'quincenal', cat: 'Ocio' },
-  ];
+  const [serviciosFijos, setServiciosFijos] = usePersistedState<ServicioFijo[]>(
+    `@homeapp_servicios_fijos_v2_${activeUser}`,
+    []
+  );
+  const [partidasPresupuesto] = useState<PartidaPresupuesto[]>([]);
 
   const totalSpent = expenses.reduce((s, e) => s + e.amount, 0);
   const available = Math.max(0, monthlyBudget - totalSpent);
-  const usedPct = Math.min(100, Math.round((totalSpent / monthlyBudget) * 100));
-
-  const sofiTotal = expenses
-    .filter((e) => e.paidBy === 'Sofi')
-    .reduce((s, e) => s + e.amount, 0);
-  const alexTotal = expenses
-    .filter((e) => e.paidBy === 'Alex')
-    .reduce((s, e) => s + e.amount, 0);
+  const usedPct =
+    monthlyBudget > 0
+      ? Math.min(100, Math.round((totalSpent / monthlyBudget) * 100))
+      : 0;
 
   const avalanche = useMemo(
     () => calcAvalanche(tarjetas, pagoAvalancha),
@@ -143,7 +125,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
     ) as HouseholdExpense['category'];
 
     onAddExpense({
-      description: `${parsed.comercio} (${parsed.banco} · ${
+      description: `${parsed.comercio} (${parsed.banco}, ${
         parsed.modalidad === 'en_linea' ? 'En línea' : 'Física'
       })`,
       amount: parsed.monto,
@@ -152,9 +134,33 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
       banco: parsed.banco,
     });
     setParseFeedback(
-      `✅ Registrado automático: $${parsed.monto} en ${parsed.comercio} (${parsed.banco} · ${safeCat})`
+      `Registrado: $${parsed.monto} en ${parsed.comercio} (${parsed.banco}, ${safeCat})`
     );
     setNotifText('');
+  };
+
+  const handleSaveTdc = () => {
+    const saldo = Number(tdcSaldo) || 0;
+    const limite = Number(tdcLimite) || 10000;
+    const cat = Number(tdcCat) || 60;
+    if (!tdcName.trim()) return;
+    setTarjetas((prev) => ({
+      ...prev,
+      [tdcName.trim()]: {
+        s: saldo,
+        l: limite,
+        m: Math.max(200, Math.round(saldo * 0.06)),
+        pngi: saldo,
+        r: Math.round(cat * 0.7),
+        cat,
+        co: 15,
+        pa: 25,
+      },
+    }));
+    setTdcName('');
+    setTdcSaldo('');
+    setTdcLimite('');
+    setShowAddTdc(false);
   };
 
   const categories: HouseholdExpense['category'][] = [
@@ -221,9 +227,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
           >
             {/* Budget Hero */}
             <View style={styles.summaryCard}>
-              <Text style={styles.summaryOverline}>
-                PRESUPUESTO MENSUAL COMPARTIDO · APPFINANZAS
-              </Text>
+              <Text style={styles.summaryTitle}>Presupuesto mensual</Text>
               <Text style={styles.availableValue}>
                 ${available.toLocaleString('es-MX')} disponibles
               </Text>
@@ -238,16 +242,50 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
 
               <View style={styles.partnerSplitRow}>
                 <View style={styles.partnerBox}>
-                  <Text style={styles.partnerLabel}>👧 Aportó Sofi</Text>
-                  <Text style={styles.partnerVal}>
-                    ${sofiTotal.toLocaleString('es-MX')}
+                  <Text style={styles.partnerLabel}>
+                    Espacio privado de {activeUser} (no se comparte)
                   </Text>
-                </View>
-                <View style={styles.partnerBox}>
-                  <Text style={styles.partnerLabel}>👦 Aportó Alex</Text>
-                  <Text style={styles.partnerVal}>
-                    ${alexTotal.toLocaleString('es-MX')}
-                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 6, marginTop: 6 }}>
+                    <TextInput
+                      value={budgetInput}
+                      onChangeText={setBudgetInput}
+                      keyboardType="numeric"
+                      placeholder="Definir presupuesto $"
+                      placeholderTextColor="#FDE68A"
+                      style={[
+                        styles.input,
+                        {
+                          flex: 1,
+                          backgroundColor: 'rgba(255,255,255,0.14)',
+                          borderColor: 'rgba(255,255,255,0.28)',
+                          color: '#FFFFFF',
+                          paddingVertical: 6,
+                        },
+                      ]}
+                    />
+                    <TouchableOpacity
+                      onPress={() => {
+                        const v = Number(budgetInput);
+                        if (v >= 0) onUpdateMonthlyBudget(v);
+                      }}
+                      style={{
+                        backgroundColor: '#FFFFFF',
+                        paddingHorizontal: 12,
+                        borderRadius: 10,
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          color: WARM_THEME.colors.finanzas,
+                          fontWeight: '800',
+                          fontSize: 12,
+                        }}
+                      >
+                        Fijar
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
             </View>
@@ -255,7 +293,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
             {/* Manual + Smart Notification Parser */}
             <View style={styles.formCard}>
               <Text style={styles.cardTitle}>
-                ➕ Nuevo Movimiento ({activeUser})
+                Nuevo movimiento ({activeUser})
               </Text>
               <TextInput
                 value={desc}
@@ -306,7 +344,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
           {/* Bank Notification Smart Parser (from AppFinanzas) */}
           <View style={styles.listCard}>
             <Text style={styles.cardTitle}>
-              🤖 Auto-Registro desde Notificación Bancaria (BBVA / Nu / Spin)
+              Auto-registro desde notificación bancaria (BBVA, Nu, Spin)
             </Text>
             <View style={styles.inlineParserRow}>
               <TextInput
@@ -343,7 +381,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                 <View style={{ flex: 1 }}>
                   <Text style={styles.expenseDesc}>{item.description}</Text>
                   <Text style={styles.expenseMeta}>
-                    {item.category} · Pagó {item.paidBy} · {item.dateLabel}
+                    {item.category} — Pagó {item.paidBy}, {item.dateLabel}
                   </Text>
                 </View>
                 <Text style={styles.expenseAmount}>
@@ -358,6 +396,59 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
       {/* TAB 2: TARJETAS DE CRÉDITO (TDC) */}
       {subTab === 'tarjetas' && (
         <View style={styles.cardsGrid}>
+          <View style={styles.tdcTop}>
+            <Text style={styles.cardTitle}>Mis tarjetas</Text>
+            <TouchableOpacity
+              onPress={() => setShowAddTdc((v) => !v)}
+              style={styles.parseBtn}
+            >
+              <Text style={[styles.parseBtnText, { paddingVertical: 7 }]}>
+                {showAddTdc ? 'Cerrar' : 'Agregar tarjeta'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {showAddTdc && (
+            <View style={styles.formCard}>
+              <TextInput
+                value={tdcName}
+                onChangeText={setTdcName}
+                placeholder="Nombre (ej. Santander LikeU)"
+                placeholderTextColor={WARM_THEME.colors.textMuted}
+                style={styles.input}
+              />
+              <View style={styles.inlineParserRow}>
+                <TextInput
+                  value={tdcSaldo}
+                  onChangeText={setTdcSaldo}
+                  keyboardType="numeric"
+                  placeholder="Saldo actual $"
+                  placeholderTextColor={WARM_THEME.colors.textMuted}
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <TextInput
+                  value={tdcLimite}
+                  onChangeText={setTdcLimite}
+                  keyboardType="numeric"
+                  placeholder="Límite $"
+                  placeholderTextColor={WARM_THEME.colors.textMuted}
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <TextInput
+                  value={tdcCat}
+                  onChangeText={setTdcCat}
+                  keyboardType="numeric"
+                  placeholder="CAT %"
+                  placeholderTextColor={WARM_THEME.colors.textMuted}
+                  style={[styles.input, { width: 80 }]}
+                />
+              </View>
+              <TouchableOpacity onPress={handleSaveTdc} style={styles.submitBtn}>
+                <Text style={styles.submitBtnText}>Guardar tarjeta</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
           {catRanked.map((t) => {
             const pctUso = Math.min(100, Math.round((t.s / t.l) * 100));
             return (
@@ -394,7 +485,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
       {subTab === 'avalancha' && (
         <View style={styles.listCard}>
           <Text style={styles.cardTitle}>
-            🏔️ Simulador Estrategia Avalancha (Mayor Tasa Primero)
+            Simulador estrategia avalancha (mayor tasa primero)
           </Text>
           <Text style={styles.expenseMeta}>
             Ajustá cuánto podés abonar al mes a tus tarjetas para ver cuánto ahorrás en intereses:
@@ -448,10 +539,10 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
               <Text style={styles.rankBadge}>#{idx + 1}</Text>
               <View style={{ flex: 1 }}>
                 <Text style={styles.expenseDesc}>
-                  {item.nombre} (Tasa {item.r}% · CAT {item.cat}%)
+                  {item.nombre} (Tasa {item.r}%, CAT {item.cat}%)
                 </Text>
                 <Text style={styles.expenseMeta}>
-                  Deuda inicial ${item.s0.toLocaleString('es-MX')} → Liquidada en Mes{' '}
+                  Deuda inicial ${item.s0.toLocaleString('es-MX')} — Liquidada en mes{' '}
                   {item.mL}
                 </Text>
               </View>
@@ -472,7 +563,7 @@ export const FinanzasView: React.FC<FinanzasViewProps> = ({
                   <View style={{ flex: 1 }}>
                     <Text style={styles.expenseDesc}>{p.n}</Text>
                     <Text style={styles.expenseMeta}>
-                      ${p.monto.toLocaleString('es-MX')} ({p.freq}) · Cat: {p.cat}
+                      ${p.monto.toLocaleString('es-MX')} ({p.freq}) — {p.cat}
                     </Text>
                   </View>
                   <Text style={styles.expenseAmount}>
@@ -561,11 +652,10 @@ const styles = StyleSheet.create({
     padding: 18,
     justifyContent: 'space-between',
   },
-  summaryOverline: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#FDE68A',
-    letterSpacing: 0.6,
+  summaryTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FEF3C7',
   },
   availableValue: {
     fontSize: 28,

@@ -14,6 +14,7 @@ import {
   ResponsiveLayoutProfile,
   SectionDescriptor,
 } from '../layout/responsive-layout.service';
+import { HomeUser } from '../../modules/metas/domain/shared-goals.service';
 
 interface AdaptiveNavigationShellProps {
   layout: ResponsiveLayoutProfile;
@@ -21,8 +22,8 @@ interface AdaptiveNavigationShellProps {
   mobilePrimarySections: SectionDescriptor[];
   activeSection: AppSectionId;
   onSelectSection: (section: AppSectionId) => void;
-  activeUser: 'Sofi' | 'Alex';
-  onSwitchUser: (user: 'Sofi' | 'Alex') => void;
+  activeUser: HomeUser;
+  onLogout: () => void;
   networkMode: 'LAN' | 'Tailscale';
   onToggleNetworkMode: () => void;
   children: React.ReactNode;
@@ -35,7 +36,7 @@ export const AdaptiveNavigationShell: React.FC<AdaptiveNavigationShellProps> = (
   activeSection,
   onSelectSection,
   activeUser,
-  onSwitchUser,
+  onLogout,
   networkMode,
   onToggleNetworkMode,
   children,
@@ -110,33 +111,19 @@ export const AdaptiveNavigationShell: React.FC<AdaptiveNavigationShellProps> = (
             >
               <View style={styles.onlineDot} />
               <Text style={styles.netBadgeText}>
-                NodeR · {networkMode}
+                NodeR ({networkMode})
               </Text>
             </TouchableOpacity>
 
             <View style={styles.userPillContainer}>
-              {(['Sofi', 'Alex'] as const).map((u) => {
-                const isActive = activeUser === u;
-                return (
-                  <TouchableOpacity
-                    key={u}
-                    onPress={() => onSwitchUser(u)}
-                    style={[
-                      styles.userPillBtn,
-                      isActive && styles.userPillBtnActive,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.userPillText,
-                        isActive && styles.userPillTextActive,
-                      ]}
-                    >
-                      {u}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
+              <View style={[styles.userPillBtn, styles.userPillBtnActive]}>
+                <Text style={[styles.userPillText, styles.userPillTextActive]}>
+                  {activeUser}
+                </Text>
+              </View>
+              <TouchableOpacity onPress={onLogout} style={styles.userPillBtn}>
+                <Text style={styles.userPillText}>Salir</Text>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -167,7 +154,7 @@ export const AdaptiveNavigationShell: React.FC<AdaptiveNavigationShellProps> = (
             <View>
               <Text style={styles.greetingTitle}>
                 {activeSection === 'inicio'
-                  ? `Hola, ${activeUser} 👋`
+                  ? `Hola, ${activeUser}`
                   : currentMeta.label}
               </Text>
               <TouchableOpacity
@@ -176,37 +163,26 @@ export const AdaptiveNavigationShell: React.FC<AdaptiveNavigationShellProps> = (
               >
                 <View style={styles.onlineDot} />
                 <Text style={styles.greetingSub}>
-                  Nuestro Hogar · {networkMode} Conectado
+                  Nuestro Hogar ({networkMode})
                 </Text>
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* User Pill Toggle on Mobile / Quick Context on Tablet */}
+          {/* Authenticated User Pill + Sign Out */}
           <View style={styles.userPillContainer}>
-            {(['Sofi', 'Alex'] as const).map((u) => {
-              const isActive = activeUser === u;
-              return (
-                <TouchableOpacity
-                  key={u}
-                  activeOpacity={0.85}
-                  onPress={() => onSwitchUser(u)}
-                  style={[
-                    styles.userPillBtn,
-                    isActive && styles.userPillBtnActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.userPillText,
-                      isActive && styles.userPillTextActive,
-                    ]}
-                  >
-                    {u}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
+            <View style={[styles.userPillBtn, styles.userPillBtnActive]}>
+              <Text style={[styles.userPillText, styles.userPillTextActive]}>
+                {activeUser}
+              </Text>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={onLogout}
+              style={styles.userPillBtn}
+            >
+              <Text style={styles.userPillText}>Salir</Text>
+            </TouchableOpacity>
           </View>
         </View>
 

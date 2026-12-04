@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  View,
   Text,
   StyleSheet,
   ActivityIndicator,
@@ -10,21 +9,35 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
 import { WARM_THEME } from './src/shared/theme/warm-theme';
-import {
-  loadPersistedState,
-  savePersistedState,
-} from './src/shared/storage/local-store';
+import { usePersistedState } from './src/shared/storage/local-store';
 import {
   AppSectionId,
   ResponsiveLayoutService,
 } from './src/shared/layout/responsive-layout.service';
 import { AdaptiveNavigationShell } from './src/shared/components/AdaptiveNavigationShell';
+import {
+  HomeAuthSession,
+  homeHubClient,
+  RealSmartDevice,
+} from './src/shared/auth/home-auth.client';
+import { LoginScreen } from './src/shared/auth/LoginScreen';
 
 import { HomeHubAggregatorService } from './src/modules/inicio/domain/home-hub-aggregator.service';
 import {
   HomeActivityItem,
   InicioBentoView,
 } from './src/modules/inicio/InicioBentoView';
+
+import {
+  INITIAL_TRACKED_DEVICES,
+  TrackedDeviceVitals,
+} from './src/modules/dispositivos/domain/device-power.service';
+import { DeviceTelemetryClient } from './src/modules/dispositivos/domain/device-telemetry.client';
+import {
+  GoalCategory,
+  HomeUser,
+  SharedGoal,
+} from './src/modules/metas/domain/shared-goals.service';
 
 import { useGarden } from './src/modules/plantas/presentation/hooks/useGarden';
 import { PlantasModuleScreen } from './src/modules/plantas/PlantasModuleScreen';
@@ -41,10 +54,7 @@ import {
 } from './src/modules/servidores/servers-catalog';
 import { ServidoresView } from './src/modules/servidores/ServidoresView';
 
-import {
-  DomoticaView,
-  SmartDeviceItem,
-} from './src/modules/domotica/DomoticaView';
+import { DomoticaView } from './src/modules/domotica/DomoticaView';
 import {
   FinanzasView,
   HouseholdExpense,
@@ -59,12 +69,25 @@ import { CamarasEagleView } from './src/modules/camaras/CamarasEagleView';
 const layoutService = new ResponsiveLayoutService();
 const hubAggregator = new HomeHubAggregatorService();
 const aquariumService = new AquariumTelemetryService();
+const deviceTelemetryClient = new DeviceTelemetryClient();
 
 export default function App() {
   const { width, height } = useWindowDimensions();
   const layout = useMemo(
     () => layoutService.resolveLayout(width || 390, height || 844),
     [width, height]
+  );
+
+  // Exclusive 2-User Auth Session (Mayetezi & Sebastián)
+  const [session, setSession] = usePersistedState<HomeAuthSession | null>(
+    '@homeapp_auth_session_v1',
+    null
+  );
+
+  const [activeSection, setActiveSection] = useState<AppSectionId>('inicio');
+  const [networkMode, setNetworkMode] = usePersistedState<'LAN' | 'Tailscale'>(
+    '@homeapp_net_mode',
+    'Tailscale'
   );
 
   const {
@@ -77,292 +100,244 @@ export default function App() {
     isLoading,
     waterPlant,
     postponeWatering,
-    switchActiveUser,
     updateSeason,
     addPlant,
     deletePlant,
   } = useGarden();
 
-  const [activeSection, setActiveSection] = useState<AppSectionId>('inicio');
-  const [networkMode, setNetworkMode] = useState<'LAN' | 'Tailscale'>(() =>
-    loadPersistedState<'LAN' | 'Tailscale'>('@homeapp_net_mode', 'LAN')
+  const activeUser: HomeUser = session?.user || 'Sebastián';
+  const sessionToken = session?.token || '';
+
+  // Tracked Devices Battery & Location State
+  const [devices, setDevices] = usePersistedState<TrackedDeviceVitals[]>(
+    '@homeapp_devices_v1',
+    INITIAL_TRACKED_DEVICES
   );
 
-  // Cross-Section Usage Counters (Powers Inicio Analytics)
-  const [usageCounts, setUsageCounts] = useState<
-    Record<Exclude<AppSectionId, 'inicio'>, number>
-  >(() =>
-    loadPersistedState('@homeapp_usage_counts', {
-      plantas: 18,
-      acuarios: 24,
-      servidores: 11,
-      domotica: 21,
-      finanzas: 13,
-      recetas: 6,
-      mantenimiento: 9,
-      camaras: 16,
-    })
+  // SHARED STATE (Synced via NodeR SQLite between Mayetezi & Sebastián — starts clean!)
+  const [goals, setGoals] = usePersistedState<SharedGoal[]>(
+    '@homeapp_shared_goals_v2',
+    []
   );
-
-  useEffect(() => {
-    savePersistedState('@homeapp_net_mode', networkMode);
-  }, [networkMode]);
-
-  useEffect(() => {
-    savePersistedState('@homeapp_usage_counts', usageCounts);
-  }, [usageCounts]);
-
-  const bumpUsage = (sec: Exclude<AppSectionId, 'inicio'>) => {
-    setUsageCounts((prev) => ({ ...prev, [sec]: prev[sec] + 1 }));
-  };
-
-  // Unified Recent Activity Feed
-  const [recentActivity, setRecentActivity] = useState<HomeActivityItem[]>([
+  const [recentActivity, setRecentActivity] = usePersistedState<
+    HomeActivityItem[]
+  >('@homeapp_activity_v2', []);
+  const [maintenanceTasks, setMaintenanceTasks] = usePersistedState<
+    HomeMaintenanceTask[]
+  >('@homeapp_maintenance_v2', []);
+  const [aquarium, setAquarium] = usePersistedState<AquariumState>(
+    '@homeapp_aquarium_v2',
     {
-      id: 'act-1',
-      timeLabel: 'Hace 12 min',
-      title: 'Sofi regó Costilla de Adán en Sala',
-      sectionLabel: 'Plantas',
-      icon: 'leaf',
-      accentColor: WARM_THEME.colors.plantas,
-    },
-    {
-      id: 'act-2',
-      timeLabel: 'Hace 1 h',
-      title: 'ESP32 activó fotoperiodo Lámpara Principal (25.4°C)',
-      sectionLabel: 'Acuario',
-      icon: 'water',
-      accentColor: WARM_THEME.colors.acuarios,
-    },
-    {
-      id: 'act-3',
-      timeLabel: 'Hace 2 h',
-      title: 'Eagle Detector identificó mascota en Patio DVR Ch3',
-      sectionLabel: 'Cámaras Eagle',
-      icon: 'videocam',
-      accentColor: WARM_THEME.colors.camaras,
-    },
-    {
-      id: 'act-4',
-      timeLabel: 'Hoy 08:30',
-      title: 'NodeR despertó contenedores del Modo Eco Nocturno',
-      sectionLabel: 'Servidores',
-      icon: 'server',
-      accentColor: WARM_THEME.colors.servidores,
-    },
-  ]);
-
-  const pushActivity = (
-    title: string,
-    sectionLabel: string,
-    icon: string,
-    accentColor: string
-  ) => {
-    setRecentActivity((prev) => [
-      {
-        id: `act-${Date.now()}`,
-        timeLabel: 'Justo ahora',
-        title,
-        sectionLabel,
-        icon,
-        accentColor,
-      },
-      ...prev.slice(0, 7),
-    ]);
-  };
-
-  // Aquarium State (Persisted)
-  const [aquarium, setAquarium] = useState<AquariumState>(() =>
-    loadPersistedState('@homeapp_aquarium_v1', {
-      currentTempC: 25.4,
+      currentTempC: 25.0,
       minIdealC: 24.5,
       maxIdealC: 26.5,
       targetHeaterC: 25.5,
-      lampOn: true,
-      lampAutoSchedule: true,
+      lampOn: false,
+      lampAutoSchedule: false,
       heaterMainOn: false,
       heaterAuxOn: false,
-      heaterAutoMode: true,
-      telegramAlertsEnabled: true,
-      lastFedLabel: 'Hoy 09:15',
-    })
+      heaterAutoMode: false,
+      telegramAlertsEnabled: false,
+      lastFedLabel: 'Sin registro',
+    }
+  );
+  const [smartDevices, setSmartDevices] = usePersistedState<RealSmartDevice[]>(
+    '@homeapp_domotica_real_v2',
+    []
   );
 
-  useEffect(() => {
-    savePersistedState('@homeapp_aquarium_v1', aquarium);
-  }, [aquarium]);
+  // PRIVATE STATE PER USER (Finanzas — NEVER shared between Mayetezi & Sebastián)
+  const [expensesByUser, setExpensesByUser] = usePersistedState<
+    Record<HomeUser, HouseholdExpense[]>
+  >('@homeapp_private_expenses_v2', {
+    Mayetezi: [],
+    Sebastián: [],
+  });
+  const [budgetByUser, setBudgetByUser] = usePersistedState<
+    Record<HomeUser, number>
+  >('@homeapp_private_budget_v2', {
+    Mayetezi: 0,
+    Sebastián: 0,
+  });
 
-  // Servers State (Persisted)
-  const [ecoNightMode, setEcoNightMode] = useState(() =>
-    loadPersistedState('@homeapp_eco_mode', true)
+  const userExpenses = expensesByUser[activeUser] || [];
+  const userMonthlyBudget = budgetByUser[activeUser] || 0;
+
+  // Cross-Section Real Usage Counters (starts clean at 0)
+  const [usageCounts, setUsageCounts] = usePersistedState<
+    Record<Exclude<AppSectionId, 'inicio'>, number>
+  >('@homeapp_usage_counts_v2', {
+    plantas: 0,
+    acuarios: 0,
+    servidores: 0,
+    domotica: 0,
+    finanzas: 0,
+    recetas: 0,
+    mantenimiento: 0,
+    camaras: 0,
+  });
+
+  // Servers State
+  const [ecoNightMode, setEcoNightMode] = usePersistedState(
+    '@homeapp_eco_mode',
+    true
   );
   const [proxmoxAwake, setProxmoxAwake] = useState(false);
-  const [services, setServices] = useState<ServerServiceEndpoint[]>(() =>
-    loadPersistedState('@homeapp_services_v1', INITIAL_SERVER_SERVICES)
+  const [services, setServices] = usePersistedState<ServerServiceEndpoint[]>(
+    '@homeapp_services_v1',
+    INITIAL_SERVER_SERVICES
   );
 
-  useEffect(() => {
-    savePersistedState('@homeapp_eco_mode', ecoNightMode);
-  }, [ecoNightMode]);
+  const currentDeviceKind: 'phone' | 'tablet' =
+    layout.deviceClass === 'mobile' ? 'phone' : 'tablet';
 
-  useEffect(() => {
-    savePersistedState('@homeapp_services_v1', services);
-  }, [services]);
+  const bumpUsage = (sec: Exclude<AppSectionId, 'inicio'>) => {
+    setUsageCounts((prev) => ({ ...prev, [sec]: (prev[sec] || 0) + 1 }));
+  };
 
-  // Domótica State
-  const [activeScene, setActiveScene] = useState('Tarde Cálida');
-  const [smartDevices, setSmartDevices] = useState<SmartDeviceItem[]>([
-    {
-      id: 'dev-1',
-      name: 'Lámpara Cálida Living',
-      room: 'Sala',
-      type: 'light',
-      isOn: true,
-      detail: 'Brillo 80%',
+  const pushActivity = useCallback(
+    (title: string, sectionLabel: string, icon: string, accentColor: string) => {
+      setRecentActivity((prev) => {
+        const next = [
+          {
+            id: `act-${Date.now()}`,
+            timeLabel: 'Recién',
+            title,
+            sectionLabel,
+            icon,
+            accentColor,
+          },
+          ...prev.slice(0, 14),
+        ];
+        if (sessionToken) {
+          void homeHubClient.pushSharedState(
+            networkMode,
+            sessionToken,
+            'activity',
+            next
+          );
+        }
+        return next;
+      });
     },
-    {
-      id: 'dev-2',
-      name: 'Barra LED Mesada',
-      room: 'Cocina',
-      type: 'light',
-      isOn: true,
-      detail: 'Blanco cálido',
-    },
-    {
-      id: 'dev-3',
-      name: 'Velador Principal',
-      room: 'Recámara',
-      type: 'light',
-      isOn: false,
-      detail: 'Apagado',
-    },
-    {
-      id: 'dev-4',
-      name: 'Luz Escritorio Arquitecto',
-      room: 'Estudio',
-      type: 'light',
-      isOn: true,
-      detail: 'Encendida',
-    },
-    {
-      id: 'dev-5',
-      name: 'Guirnalda Exterior',
-      room: 'Patio',
-      type: 'light',
-      isOn: true,
-      detail: 'Automático 19:30',
-    },
-    {
-      id: 'dev-6',
-      name: 'Purificador de Aire',
-      room: 'Sala',
-      type: 'climate',
-      isOn: false,
-      detail: 'Modo Silencioso',
-    },
+    [networkMode, sessionToken, setRecentActivity]
+  );
+
+  // --- SYNC SHARED + PRIVATE + DOMÓTICA FROM NODER ---
+  const syncFromNodeR = useCallback(async () => {
+    if (!sessionToken) return;
+    const [shared, priv, domDevs] = await Promise.all([
+      homeHubClient.fetchSharedState(networkMode, sessionToken),
+      homeHubClient.fetchPrivateState(networkMode, sessionToken),
+      homeHubClient.fetchDomoticaDevices(networkMode, sessionToken),
+    ]);
+
+    if (shared) {
+      if (Array.isArray(shared.goals)) setGoals(shared.goals);
+      if (Array.isArray(shared.maintenance)) setMaintenanceTasks(shared.maintenance);
+      if (Array.isArray(shared.activity)) setRecentActivity(shared.activity);
+      if (shared.aquarium && typeof shared.aquarium === 'object') {
+        setAquarium((prev) => ({ ...prev, ...shared.aquarium }));
+      }
+    }
+
+    if (priv) {
+      if (Array.isArray(priv.finanzas_expenses)) {
+        setExpensesByUser((prev) => ({
+          ...prev,
+          [activeUser]: priv.finanzas_expenses,
+        }));
+      }
+      if (typeof priv.finanzas_budget === 'number') {
+        setBudgetByUser((prev) => ({
+          ...prev,
+          [activeUser]: priv.finanzas_budget,
+        }));
+      }
+    }
+
+    if (domDevs) {
+      setSmartDevices(domDevs);
+    }
+  }, [
+    activeUser,
+    networkMode,
+    sessionToken,
+    setAquarium,
+    setBudgetByUser,
+    setExpensesByUser,
+    setGoals,
+    setMaintenanceTasks,
+    setRecentActivity,
+    setSmartDevices,
   ]);
 
-  // Finanzas State (Persisted)
-  const monthlyBudget = 20000;
-  const [expenses, setExpenses] = useState<HouseholdExpense[]>(() =>
-    loadPersistedState('@homeapp_expenses_v1', [
-      {
-        id: 'exp-1',
-        description: 'Despensa semanal y verduras',
-        amount: 3450,
-        category: 'Supermercado',
-        paidBy: 'Sofi',
-        dateLabel: 'Hace 2 días',
-      },
-      {
-        id: 'exp-2',
-        description: 'Fibra Óptica Totalplay + Electricidad',
-        amount: 2150,
-        category: 'Servicios',
-        paidBy: 'Alex',
-        dateLabel: 'Hace 4 días',
-      },
-      {
-        id: 'exp-3',
-        description: 'Sustrato perlita y acondicionador acuario',
-        amount: 980,
-        category: 'Plantas y Acuario',
-        paidBy: 'Alex',
-        dateLabel: 'Esta semana',
-      },
-      {
-        id: 'exp-4',
-        description: 'Insumos limpieza y filtros agua',
-        amount: 7020,
-        category: 'Hogar',
-        paidBy: 'Sofi',
-        dateLabel: 'Quincena 1',
-      },
-    ])
+  const syncDevicesFromNodeR = useCallback(async () => {
+    const res = await deviceTelemetryClient.fetchDevices(networkMode);
+    if (res.live) {
+      setDevices(res.devices);
+    }
+  }, [networkMode, setDevices]);
+
+  const reportCurrentDeviceVitals = useCallback(
+    async (deviceId: 'phone' | 'tablet', includeLocation: boolean) => {
+      const vitals = await deviceTelemetryClient.readCurrentDeviceVitals(
+        deviceId,
+        includeLocation
+      );
+      if (!vitals) return;
+
+      setDevices((prev) =>
+        prev.map((d) =>
+          d.id === deviceId
+            ? {
+                ...d,
+                ...vitals,
+                level:
+                  typeof vitals.level === 'number' ? vitals.level : d.level,
+              }
+            : d
+        )
+      );
+
+      await deviceTelemetryClient.pushDeviceTelemetry(networkMode, {
+        ...vitals,
+        id: deviceId,
+      });
+      await syncDevicesFromNodeR();
+    },
+    [networkMode, setDevices, syncDevicesFromNodeR]
   );
 
   useEffect(() => {
-    savePersistedState('@homeapp_expenses_v1', expenses);
-  }, [expenses]);
-
-  // Maintenance & Chores State (Persisted)
-  const [maintenanceTasks, setMaintenanceTasks] = useState<
-    HomeMaintenanceTask[]
-  >(() =>
-    loadPersistedState('@homeapp_maintenance_v1', [
-      {
-        id: 'mt-1',
-        title: 'Enjuagar esponja filtro acuario (con agua del tanque)',
-        frequencyLabel: 'Cada 15 días',
-        dueLabel: 'Toca en 2 días',
-        assignedTo: 'Sofi',
-        area: 'Acuario',
-        completed: false,
-      },
-      {
-        id: 'mt-2',
-        title: 'Cambio parcial 25% agua acuario + sifonado',
-        frequencyLabel: 'Semanal',
-        dueLabel: 'Sábado',
-        assignedTo: 'Alex',
-        area: 'Acuario',
-        completed: false,
-      },
-      {
-        id: 'mt-3',
-        title: 'Limpiar polvo en hojas de Monstera y Ficus',
-        frequencyLabel: 'Quincenal',
-        dueLabel: 'Completada',
-        assignedTo: 'Sofi',
-        area: 'Jardín',
-        completed: true,
-      },
-      {
-        id: 'mt-4',
-        title: 'Lavar pre-filtros de aire acondicionado',
-        frequencyLabel: 'Mensual',
-        dueLabel: 'Próxima semana',
-        assignedTo: 'Alex',
-        area: 'Clima y Agua',
-        completed: true,
-      },
-    ])
-  );
-
-  useEffect(() => {
-    savePersistedState('@homeapp_maintenance_v1', maintenanceTasks);
-  }, [maintenanceTasks]);
+    if (!session) return;
+    void syncFromNodeR();
+    void syncDevicesFromNodeR();
+    void reportCurrentDeviceVitals(currentDeviceKind, false);
+    const interval = setInterval(() => {
+      void syncFromNodeR();
+      void syncDevicesFromNodeR();
+      void reportCurrentDeviceVitals(currentDeviceKind, false);
+    }, 30000);
+    return () => clearInterval(interval);
+  }, [
+    session,
+    currentDeviceKind,
+    syncFromNodeR,
+    syncDevicesFromNodeR,
+    reportCurrentDeviceVitals,
+  ]);
 
   // Derived Home Hub Bento Snapshot
   const bentoCards = useMemo(() => {
     const activeLightsCount = smartDevices.filter((d) => d.isOn).length;
-    const totalSpent = expenses.reduce((s, e) => s + e.amount, 0);
-    const budgetPct = Math.min(
-      100,
-      Math.round((totalSpent / monthlyBudget) * 100)
-    );
+    const totalSpent = userExpenses.reduce((s, e) => s + e.amount, 0);
+    const budgetPct =
+      userMonthlyBudget > 0
+        ? Math.min(100, Math.round((totalSpent / userMonthlyBudget) * 100))
+        : 0;
     const pendingMaint = maintenanceTasks.filter((t) => !t.completed);
-    const nextMaint = pendingMaint[0] || maintenanceTasks[0];
+    const nextMaint = pendingMaint[0];
 
     return hubAggregator.buildBentoCards({
       plants: {
@@ -388,26 +363,31 @@ export default function App() {
       },
       domotica: {
         activeLights: activeLightsCount,
-        activeScene,
+        activeScene:
+          smartDevices.length > 0
+            ? `${smartDevices.length} equipos`
+            : 'Sin equipos',
       },
       finanzas: {
         budgetUsedPercent: budgetPct,
-        availableAmount: Math.max(0, monthlyBudget - totalSpent),
-        nextDueLabel: 'Internet · Día 5',
+        availableAmount: Math.max(0, userMonthlyBudget - totalSpent),
+        nextDueLabel: `Privado de ${activeUser}`,
       },
       recetas: {
-        featuredRecipe: 'Panqué de Plátano',
-        pausedForUpdates: true,
+        featuredRecipe: 'Recetario compartido',
+        pausedForUpdates: false,
       },
       mantenimiento: {
-        nextTaskTitle: nextMaint.title.split(' ').slice(0, 3).join(' '),
-        assignedTo: nextMaint.assignedTo,
+        nextTaskTitle: nextMaint
+          ? nextMaint.title.split(' ').slice(0, 3).join(' ')
+          : 'Sin tareas',
+        assignedTo: nextMaint ? nextMaint.assignedTo : activeUser,
         pendingCount: pendingMaint.length,
       },
       camaras: {
-        onlineCameras: 7,
-        totalCameras: 7,
-        lastEventLabel: 'Sin alertas',
+        onlineCameras: 0,
+        totalCameras: 0,
+        lastEventLabel: 'Conectar Eagle',
       },
     });
   }, [
@@ -416,8 +396,9 @@ export default function App() {
     proxmoxAwake,
     services.length,
     smartDevices,
-    activeScene,
-    expenses,
+    userExpenses,
+    userMonthlyBudget,
+    activeUser,
     maintenanceTasks,
   ]);
 
@@ -432,22 +413,30 @@ export default function App() {
     );
   }, [usageCounts]);
 
-  const weeklyBars = [
-    { day: 'Lun', primary: 26, secondary: 18, tertiary: 12 },
-    { day: 'Mar', primary: 38, secondary: 24, tertiary: 16 },
-    { day: 'Mié', primary: 32, secondary: 16, tertiary: 10 },
-    { day: 'Jue', primary: 20, secondary: 22, tertiary: 11 },
-    { day: 'Vie', primary: 30, secondary: 24, tertiary: 14 },
-    { day: 'Sáb', primary: 28, secondary: 26, tertiary: 28 },
-    { day: 'Dom', primary: 18, secondary: 20, tertiary: 12 },
-  ];
-
   const handleSelectSection = (sec: AppSectionId) => {
     setActiveSection(sec);
     if (sec !== 'inicio') {
       bumpUsage(sec);
     }
   };
+
+  // --- AUTH GATE (Exclusive to Mayetezi & Sebastián) ---
+  if (!session) {
+    return (
+      <SafeAreaProvider>
+        <SafeAreaView style={styles.safeRoot} edges={['top', 'left', 'right', 'bottom']}>
+          <StatusBar style="dark" />
+          <LoginScreen
+            networkMode={networkMode}
+            onToggleNetworkMode={() =>
+              setNetworkMode((m) => (m === 'LAN' ? 'Tailscale' : 'LAN'))
+            }
+            onAuthenticated={(s) => setSession(s)}
+          />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -456,7 +445,7 @@ export default function App() {
           <StatusBar style="dark" />
           <ActivityIndicator size="large" color={WARM_THEME.colors.primary} />
           <Text style={styles.loadingLabel}>
-            Sincronizando Nuestro Hogar · NodeR...
+            Sincronizando Nuestro Hogar...
           </Text>
         </SafeAreaView>
       </SafeAreaProvider>
@@ -477,8 +466,8 @@ export default function App() {
           mobilePrimarySections={layoutService.getMobilePrimarySections()}
           activeSection={activeSection}
           onSelectSection={handleSelectSection}
-          activeUser={settings.activeUser}
-          onSwitchUser={switchActiveUser}
+          activeUser={activeUser}
+          onLogout={() => setSession(null)}
           networkMode={networkMode}
           onToggleNetworkMode={() =>
             setNetworkMode((m) => (m === 'LAN' ? 'Tailscale' : 'LAN'))
@@ -487,9 +476,105 @@ export default function App() {
           {activeSection === 'inicio' && (
             <InicioBentoView
               layout={layout}
+              activeUser={activeUser}
+              devices={devices}
+              onRefreshCurrentDevice={(devId) =>
+                reportCurrentDeviceVitals(devId, true)
+              }
+              onSyncDevices={syncDevicesFromNodeR}
+              goals={goals}
+              onAddGoal={(g: {
+                title: string;
+                category: GoalCategory;
+                targetAmount: number;
+                deadlineLabel?: string;
+              }) => {
+                setGoals((prev) => {
+                  const next: SharedGoal[] = [
+                    {
+                      id: `goal-${Date.now()}`,
+                      title: g.title,
+                      category: g.category,
+                      targetAmount: g.targetAmount,
+                      deadlineLabel: g.deadlineLabel,
+                      contributions: [],
+                      completed: false,
+                    },
+                    ...prev,
+                  ];
+                  if (sessionToken) {
+                    void homeHubClient.pushSharedState(
+                      networkMode,
+                      sessionToken,
+                      'goals',
+                      next
+                    );
+                  }
+                  return next;
+                });
+                pushActivity(
+                  `${activeUser} creó la meta "${g.title}"`,
+                  'Metas',
+                  'flag',
+                  WARM_THEME.colors.primary
+                );
+              }}
+              onContributeGoal={(goalId, amount, by) => {
+                setGoals((prev) => {
+                  const next = prev.map((g) => {
+                    if (g.id !== goalId) return g;
+                    const updatedContribs = [
+                      ...g.contributions,
+                      {
+                        id: `c-${Date.now()}`,
+                        by,
+                        amount,
+                        dateLabel: 'Hoy',
+                      },
+                    ];
+                    const total = updatedContribs.reduce(
+                      (s, c) => s + c.amount,
+                      0
+                    );
+                    return {
+                      ...g,
+                      contributions: updatedContribs,
+                      completed: total >= g.targetAmount,
+                    };
+                  });
+                  if (sessionToken) {
+                    void homeHubClient.pushSharedState(
+                      networkMode,
+                      sessionToken,
+                      'goals',
+                      next
+                    );
+                  }
+                  return next;
+                });
+                pushActivity(
+                  `${by} aportó $${amount.toLocaleString('es-MX')} a una meta compartida`,
+                  'Metas',
+                  'flag',
+                  WARM_THEME.colors.primary
+                );
+              }}
+              onDeleteGoal={(goalId) => {
+                setGoals((prev) => {
+                  const next = prev.filter((g) => g.id !== goalId);
+                  if (sessionToken) {
+                    void homeHubClient.pushSharedState(
+                      networkMode,
+                      sessionToken,
+                      'goals',
+                      next
+                    );
+                  }
+                  return next;
+                });
+              }}
               bentoCards={bentoCards}
               usageAnalytics={usageAnalytics}
-              weeklyBars={weeklyBars}
               recentActivity={recentActivity}
               onNavigateSection={handleSelectSection}
               onQuickWaterAll={() => {
@@ -500,7 +585,7 @@ export default function App() {
                   waterPlant(urgent.id);
                   bumpUsage('plantas');
                   pushActivity(
-                    `${settings.activeUser} regó ${urgent.nickname}`,
+                    `${activeUser} regó ${urgent.nickname}`,
                     'Plantas',
                     'leaf',
                     WARM_THEME.colors.plantas
@@ -509,33 +594,26 @@ export default function App() {
                   handleSelectSection('plantas');
                 }
               }}
-              onQuickCinemaScene={() => {
-                setActiveScene('Modo Cine');
-                setSmartDevices((prev) =>
-                  prev.map((d) =>
-                    d.room === 'Sala'
-                      ? { ...d, isOn: true, detail: 'Atenuada 20%' }
-                      : d.type === 'light'
-                      ? { ...d, isOn: false }
-                      : d
-                  )
-                );
-                bumpUsage('domotica');
-                pushActivity(
-                  `${settings.activeUser} activó escena Modo Cine`,
-                  'Domótica',
-                  'bulb',
-                  WARM_THEME.colors.domotica
-                );
-              }}
+              onQuickCinemaScene={() => handleSelectSection('domotica')}
               onQuickFeedFish={() => {
-                setAquarium((prev) => ({
-                  ...prev,
-                  lastFedLabel: `Hoy por ${settings.activeUser}`,
-                }));
+                setAquarium((prev) => {
+                  const next = {
+                    ...prev,
+                    lastFedLabel: `Hoy por ${activeUser}`,
+                  };
+                  if (sessionToken) {
+                    void homeHubClient.pushSharedState(
+                      networkMode,
+                      sessionToken,
+                      'aquarium',
+                      next
+                    );
+                  }
+                  return next;
+                });
                 bumpUsage('acuarios');
                 pushActivity(
-                  `${settings.activeUser} alimentó a los peces`,
+                  `${activeUser} alimentó a los peces`,
                   'Acuario',
                   'water',
                   WARM_THEME.colors.acuarios
@@ -572,9 +650,20 @@ export default function App() {
             <AcuariosView
               layout={layout}
               state={aquarium}
-              onUpdateState={(patch) =>
-                setAquarium((prev) => ({ ...prev, ...patch }))
-              }
+              onUpdateState={(patch) => {
+                setAquarium((prev) => {
+                  const next = { ...prev, ...patch };
+                  if (sessionToken) {
+                    void homeHubClient.pushSharedState(
+                      networkMode,
+                      sessionToken,
+                      'aquarium',
+                      next
+                    );
+                  }
+                  return next;
+                });
+              }}
               onRecordInteraction={() => bumpUsage('acuarios')}
             />
           )}
@@ -594,7 +683,7 @@ export default function App() {
                 setProxmoxAwake((prev) => !prev);
                 bumpUsage('servidores');
                 pushActivity(
-                  `${settings.activeUser} conmutó Power Bridge hacia Proxmox VE`,
+                  `${activeUser} conmutó Power Bridge hacia Proxmox VE`,
                   'Servidores',
                   'server',
                   WARM_THEME.colors.servidores
@@ -611,48 +700,98 @@ export default function App() {
             <DomoticaView
               layout={layout}
               devices={smartDevices}
-              activeScene={activeScene}
-              onToggleDevice={(id) => {
-                setSmartDevices((prev) =>
-                  prev.map((d) => (d.id === id ? { ...d, isOn: !d.isOn } : d))
+              onToggleDevice={async (dev) => {
+                const targetOn = !dev.isOn;
+                const res = await homeHubClient.sendDomoticaCommand(
+                  networkMode,
+                  sessionToken,
+                  dev.id,
+                  targetOn
                 );
+                if (res.device) {
+                  setSmartDevices((prev) =>
+                    prev.map((d) => (d.id === dev.id ? res.device! : d))
+                  );
+                } else {
+                  setSmartDevices((prev) =>
+                    prev.map((d) =>
+                      d.id === dev.id ? { ...d, isOn: targetOn } : d
+                    )
+                  );
+                }
                 bumpUsage('domotica');
+                return res.message;
               }}
-              onActivateScene={(sceneName) => {
-                setActiveScene(sceneName);
-                bumpUsage('domotica');
-                pushActivity(
-                  `Escena "${sceneName}" activada`,
-                  'Domótica',
-                  'bulb',
-                  WARM_THEME.colors.domotica
+              onAddDevice={async (payload) => {
+                const res = await homeHubClient.saveDomoticaDevice(
+                  networkMode,
+                  sessionToken,
+                  payload
                 );
+                if (res.success && res.device) {
+                  setSmartDevices((prev) => [...prev, res.device!]);
+                  bumpUsage('domotica');
+                  pushActivity(
+                    `${activeUser} agregó ${payload.name} en Domótica`,
+                    'Domótica',
+                    'bulb',
+                    WARM_THEME.colors.domotica
+                  );
+                }
+                return { success: res.success, error: res.error };
               }}
+              onDeleteDevice={async (id) => {
+                await homeHubClient.deleteDomoticaDevice(
+                  networkMode,
+                  sessionToken,
+                  id
+                );
+                setSmartDevices((prev) => prev.filter((d) => d.id !== id));
+              }}
+              onDiscoverLan={() =>
+                homeHubClient.discoverDomoticaLan(networkMode, sessionToken)
+              }
             />
           )}
 
           {activeSection === 'finanzas' && (
             <FinanzasView
               layout={layout}
-              monthlyBudget={monthlyBudget}
-              expenses={expenses}
-              activeUser={settings.activeUser}
+              monthlyBudget={userMonthlyBudget}
+              onUpdateMonthlyBudget={(val) => {
+                setBudgetByUser((prev) => ({ ...prev, [activeUser]: val }));
+                if (sessionToken) {
+                  void homeHubClient.pushPrivateState(
+                    networkMode,
+                    sessionToken,
+                    'finanzas_budget',
+                    val
+                  );
+                }
+              }}
+              expenses={userExpenses}
+              activeUser={activeUser}
               onAddExpense={(exp) => {
-                setExpenses((prev) => [
-                  {
-                    ...exp,
-                    id: `exp-${Date.now()}`,
-                    dateLabel: 'Hoy',
-                  },
-                  ...prev,
-                ]);
+                setExpensesByUser((prev) => {
+                  const nextList: HouseholdExpense[] = [
+                    {
+                      ...exp,
+                      id: `exp-${Date.now()}`,
+                      dateLabel: 'Hoy',
+                    },
+                    ...(prev[activeUser] || []),
+                  ];
+                  if (sessionToken) {
+                    void homeHubClient.pushPrivateState(
+                      networkMode,
+                      sessionToken,
+                      'finanzas_expenses',
+                      nextList
+                    );
+                  }
+                  return { ...prev, [activeUser]: nextList };
+                });
                 bumpUsage('finanzas');
-                pushActivity(
-                  `${exp.paidBy} registró $${exp.amount} en ${exp.category}`,
-                  'Finanzas',
-                  'wallet',
-                  WARM_THEME.colors.finanzas
-                );
               }}
             />
           )}
@@ -664,12 +803,60 @@ export default function App() {
               layout={layout}
               tasks={maintenanceTasks}
               onToggleTask={(id) => {
-                setMaintenanceTasks((prev) =>
-                  prev.map((t) =>
-                    t.id === id ? { ...t, completed: !t.completed } : t
-                  )
-                );
+                setMaintenanceTasks((prev) => {
+                  const next = prev.map((t) => {
+                    if (t.id !== id) return t;
+                    const nowDone = !t.completed;
+                    return {
+                      ...t,
+                      completed: nowDone,
+                      assignedTo: nowDone
+                        ? t.assignedTo === 'Mayetezi'
+                          ? 'Sebastián'
+                          : 'Mayetezi'
+                        : t.assignedTo,
+                      dueLabel: nowDone ? 'Completada' : 'Pendiente',
+                    };
+                  });
+                  if (sessionToken) {
+                    void homeHubClient.pushSharedState(
+                      networkMode,
+                      sessionToken,
+                      'maintenance',
+                      next
+                    );
+                  }
+                  return next;
+                });
                 bumpUsage('mantenimiento');
+              }}
+              onAddTask={(task) => {
+                setMaintenanceTasks((prev) => {
+                  const next: HomeMaintenanceTask[] = [
+                    {
+                      ...task,
+                      id: `mt-${Date.now()}`,
+                      completed: false,
+                    },
+                    ...prev,
+                  ];
+                  if (sessionToken) {
+                    void homeHubClient.pushSharedState(
+                      networkMode,
+                      sessionToken,
+                      'maintenance',
+                      next
+                    );
+                  }
+                  return next;
+                });
+                bumpUsage('mantenimiento');
+                pushActivity(
+                  `Nueva tarea: ${task.title} (${task.assignedTo})`,
+                  'Tareas Hogar',
+                  'checkbox',
+                  WARM_THEME.colors.mantenimiento
+                );
               }}
             />
           )}

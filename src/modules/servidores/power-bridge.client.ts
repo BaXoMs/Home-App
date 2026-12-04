@@ -7,6 +7,14 @@ export interface PowerBridgeStatus {
   ecoSchedule: string;
   pausedCount: number;
   pausedContainers: string[];
+  hostVitals?: {
+    cpuPercent: number;
+    ramUsedGb: number;
+    ramTotalGb: number;
+    diskPercent: number;
+    diskAvailGb: number;
+    tempC: number;
+  };
 }
 
 export class PowerBridgeClient {
@@ -58,6 +66,16 @@ export class PowerBridgeClient {
         ecoSchedule: String(data.eco?.schedule || '23:00 a 11:00'),
         pausedCount: Number(data.eco?.paused_count || pausedContainers.length || 0),
         pausedContainers,
+        hostVitals: data.host_vitals
+          ? {
+              cpuPercent: Number(data.host_vitals.cpu_percent ?? 0),
+              ramUsedGb: Number(data.host_vitals.ram_used_gb ?? 0),
+              ramTotalGb: Number(data.host_vitals.ram_total_gb ?? 3.7),
+              diskPercent: Number(data.host_vitals.disk_percent ?? 0),
+              diskAvailGb: Number(data.host_vitals.disk_avail_gb ?? 0),
+              tempC: Number(data.host_vitals.temp_c ?? 0),
+            }
+          : undefined,
       };
     } catch {
       return {

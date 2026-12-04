@@ -9,7 +9,7 @@ export interface HomeSnapshotInput {
   domotica: { activeLights: number; activeScene: string };
   finanzas: { budgetUsedPercent: number; availableAmount: number; nextDueLabel: string };
   recetas: { featuredRecipe: string; pausedForUpdates: boolean };
-  mantenimiento: { nextTaskTitle: string; assignedTo: 'Sofi' | 'Alex'; pendingCount: number };
+  mantenimiento: { nextTaskTitle: string; assignedTo: 'Mayetezi' | 'Sebastián'; pendingCount: number };
   camaras: { onlineCameras: number; totalCameras: number; lastEventLabel: string };
 }
 
@@ -98,7 +98,7 @@ export class HomeHubAggregatorService {
         accentColor: WARM_THEME.colors.finanzas,
         softColor: WARM_THEME.colors.finanzasSoft,
         badgeTone: finanzas.budgetUsedPercent > 85 ? 'warn' : 'ok',
-        badgeLabel: 'Sofi & Alex',
+        badgeLabel: 'Mayetezi & Sebastián',
       },
       {
         sectionId: 'recetas',

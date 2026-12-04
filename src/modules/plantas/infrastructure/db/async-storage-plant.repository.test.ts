@@ -7,20 +7,35 @@ describe('AsyncStoragePlantRepository - Mobile Persistence (TDD)', () => {
     repo = new AsyncStoragePlantRepository();
   });
 
-  it('debe iniciar con las 7 plantas semilla de Nuestro Jardín', async () => {
+  it('debe iniciar limpio sin plantas ficticias para carga manual real', async () => {
     const plants = await repo.getAllPlants();
-    expect(plants.length).toBe(7);
-    expect(plants[0].nickname).toContain('Doña Blanca');
+    expect(plants.length).toBe(0);
   });
 
-  it('debe actualizar los datos de una planta y persistirla', async () => {
-    const plants = await repo.getAllPlants();
-    const firstPlant = plants[0];
+  it('debe guardar, actualizar y persistir una planta agregada manualmente', async () => {
+    await repo.savePlant({
+      id: 'p-real-1',
+      nickname: 'Monstera Sala',
+      speciesName: 'Monstera Deliciosa',
+      roomLocation: 'Sala',
+      potType: 'BARRO',
+      sunlightType: 'SEMISOMBRA',
+      baseWateringDays: 7,
+      calculatedWateringDays: 7,
+      lastWateredAt: new Date().toISOString(),
+      nextWateringAt: new Date().toISOString(),
+      owner: 'AMBOS',
+    });
 
-    firstPlant.roomLocation = 'Terraza Trasera';
-    await repo.savePlant(firstPlant);
+    const saved = await repo.getPlantById('p-real-1');
+    expect(saved?.nickname).toBe('Monstera Sala');
 
-    const updated = await repo.getPlantById(firstPlant.id);
+    if (saved) {
+      saved.roomLocation = 'Terraza Trasera';
+      await repo.savePlant(saved);
+    }
+
+    const updated = await repo.getPlantById('p-real-1');
     expect(updated?.roomLocation).toBe('Terraza Trasera');
   });
 

@@ -200,9 +200,9 @@ export const AddPlantModal: React.FC<AddPlantModalProps> = ({
             <Text style={styles.label}>Responsable</Text>
             <View style={styles.optionsRow}>
               {[
-                { id: 'AMBOS', label: '💕 De los dos' },
-                { id: 'SOFI', label: '👧 De Sofi' },
-                { id: 'ALEX', label: '👦 De Alex' },
+                { id: 'AMBOS', label: 'De los dos' },
+                { id: 'SOFI', label: 'De Mayetezi' },
+                { id: 'ALEX', label: 'De Sebastián' },
               ].map((o) => (
                 <TouchableOpacity
                   key={o.id}

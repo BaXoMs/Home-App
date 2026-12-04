@@ -158,21 +158,18 @@ export const SeasonView: React.FC<SeasonViewProps> = ({
 
         <View style={styles.ownersGrid}>
           <View style={styles.ownerStatCard}>
-            <Text style={styles.ownerStatEmoji}>❤️</Text>
             <Text style={styles.ownerStatNumber}>{ownerStats.AMBOS}</Text>
             <Text style={styles.ownerStatLabel}>De los dos</Text>
           </View>
 
           <View style={styles.ownerStatCard}>
-            <Text style={styles.ownerStatEmoji}>👧</Text>
             <Text style={styles.ownerStatNumber}>{ownerStats.SOFI}</Text>
-            <Text style={styles.ownerStatLabel}>Plantas de Sofi</Text>
+            <Text style={styles.ownerStatLabel}>De Mayetezi</Text>
           </View>
 
           <View style={styles.ownerStatCard}>
-            <Text style={styles.ownerStatEmoji}>👦</Text>
             <Text style={styles.ownerStatNumber}>{ownerStats.ALEX}</Text>
-            <Text style={styles.ownerStatLabel}>Plantas de Alex</Text>
+            <Text style={styles.ownerStatLabel}>De Sebastián</Text>
           </View>
         </View>
       </View>

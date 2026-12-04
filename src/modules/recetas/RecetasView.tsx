@@ -9,18 +9,18 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { WARM_THEME } from '../../shared/theme/warm-theme';
+import { usePersistedState } from '../../shared/storage/local-store';
 import { ResponsiveLayoutProfile } from '../../shared/layout/responsive-layout.service';
 import {
   computeProductCosting,
   convertRecipeBatch,
-  INITIAL_LEDGER_DATA,
   LedgerData,
   parseFreeformPurchases,
 } from './domain/recipe-ledger.service';
 
 type RecetaSubTab = 'recetario' | 'costeo' | 'conversor';
 
-interface RecipeCardData {
+export interface RecipeCardData {
   id: string;
   name: string;
   category: string;
@@ -31,65 +31,6 @@ interface RecipeCardData {
   steps: string[];
 }
 
-const HOUSEHOLD_RECIPES: RecipeCardData[] = [
-  {
-    id: 'rec-1',
-    name: 'Panqué de Plátano Casero',
-    category: 'Panadería',
-    basePortions: 4,
-    prepMinutes: 45,
-    difficulty: 'Fácil',
-    ingredients: [
-      { name: 'Plátano maduro', qty: 3, unit: 'pzas' },
-      { name: 'Harina de trigo', qty: 220, unit: 'g' },
-      { name: 'Mantequilla derretida', qty: 90, unit: 'g' },
-      { name: 'Huevos', qty: 2, unit: 'pzas' },
-    ],
-    steps: [
-      'Machacar los plátanos hasta lograr un puré uniforme.',
-      'Integrar huevos y mantequilla tibia; incorporar secos de forma envolvente.',
-      'Hornear a 180°C durante 40-45 min hasta que el palillo salga limpio.',
-    ],
-  },
-  {
-    id: 'rec-2',
-    name: 'Pasta al Pesto Cremoso',
-    category: 'Pastas',
-    basePortions: 2,
-    prepMinutes: 25,
-    difficulty: 'Fácil',
-    ingredients: [
-      { name: 'Pasta corta o linguini', qty: 200, unit: 'g' },
-      { name: 'Albahaca fresca del jardín', qty: 40, unit: 'g' },
-      { name: 'Queso parmesano', qty: 50, unit: 'g' },
-      { name: 'Aceite de oliva', qty: 45, unit: 'ml' },
-    ],
-    steps: [
-      'Licuar hojas de albahaca, ajo, aceite de oliva y parmesano.',
-      'Cocer la pasta al dente y reservar media taza de agua de cocción.',
-      'Emulsionar fuera del fuego con el pesto para no oxidar la albahaca.',
-    ],
-  },
-  {
-    id: 'rec-3',
-    name: 'Masa Napolitana Hidratada',
-    category: 'Pizzas',
-    basePortions: 4,
-    prepMinutes: 60,
-    difficulty: 'Media',
-    ingredients: [
-      { name: 'Harina de fuerza', qty: 500, unit: 'g' },
-      { name: 'Agua fría', qty: 325, unit: 'ml' },
-      { name: 'Sal fina', qty: 12, unit: 'g' },
-      { name: 'Levadura seca', qty: 2, unit: 'g' },
-    ],
-    steps: [
-      'Disolver levadura en agua, sumar harina y autolisis de 20 min.',
-      'Añadir sal, plegar cada 30 min y fermentar en frío 24h.',
-    ],
-  },
-];
-
 interface RecetasViewProps {
   layout: ResponsiveLayoutProfile;
 }
@@ -97,9 +38,53 @@ interface RecetasViewProps {
 export const RecetasView: React.FC<RecetasViewProps> = ({ layout }) => {
   const [subTab, setSubTab] = useState<RecetaSubTab>('recetario');
   const [multiplier, setMultiplier] = useState<number>(1);
-  const [ledger, setLedger] = useState<LedgerData>(INITIAL_LEDGER_DATA);
+  const [recipes, setRecipes] = usePersistedState<RecipeCardData[]>(
+    '@homeapp_recipes_v2',
+    []
+  );
+  const [ledger, setLedger] = usePersistedState<LedgerData>(
+    '@homeapp_recipes_ledger_v2',
+    { purchases: [], products: [], sales: [] }
+  );
   const [freeformInput, setFreeformInput] = useState('');
-  const [convertQuery, setConvertQuery] = useState('voy a hacer 48 conchas');
+  const [convertQuery, setConvertQuery] = useState('');
+  const [showAddRecipe, setShowAddRecipe] = useState(false);
+  const [recName, setRecName] = useState('');
+  const [recCat, setRecCat] = useState('Comida');
+  const [recPortions, setRecPortions] = useState('2');
+  const [recMinutes, setRecMinutes] = useState('30');
+  const [recIngredientsRaw, setRecIngredientsRaw] = useState('');
+  const [recStepsRaw, setRecStepsRaw] = useState('');
+
+  const handleAddRecipe = () => {
+    if (!recName.trim()) return;
+    const ingredients = recIngredientsRaw
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => ({ name: line, qty: 1, unit: 'u' }));
+    const steps = recStepsRaw
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    setRecipes((prev) => [
+      {
+        id: `rec-${Date.now()}`,
+        name: recName.trim(),
+        category: recCat.trim() || 'Comida',
+        basePortions: Math.max(1, Number(recPortions) || 2),
+        prepMinutes: Math.max(5, Number(recMinutes) || 30),
+        difficulty: 'Personal',
+        ingredients,
+        steps,
+      },
+      ...prev,
+    ]);
+    setRecName('');
+    setRecIngredientsRaw('');
+    setRecStepsRaw('');
+    setShowAddRecipe(false);
+  };
 
   const cardWidth = layout.bentoColumns >= 3 ? '48.8%' : '100%';
 
@@ -206,8 +191,84 @@ export const RecetasView: React.FC<RecetasViewProps> = ({ layout }) => {
             ))}
           </View>
 
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={styles.recTitle}>Recetario compartido</Text>
+            <TouchableOpacity
+              onPress={() => setShowAddRecipe((v) => !v)}
+              style={[styles.subTabChip, styles.subTabChipActive]}
+            >
+              <Text style={styles.subTabTextActive}>
+                {showAddRecipe ? 'Cerrar' : 'Nueva receta'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {showAddRecipe && (
+            <View style={styles.recipeCard}>
+              <TextInput
+                value={recName}
+                onChangeText={setRecName}
+                placeholder="Nombre de la receta"
+                placeholderTextColor={WARM_THEME.colors.textMuted}
+                style={styles.input}
+              />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput
+                  value={recCat}
+                  onChangeText={setRecCat}
+                  placeholder="Categoría"
+                  placeholderTextColor={WARM_THEME.colors.textMuted}
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <TextInput
+                  value={recPortions}
+                  onChangeText={setRecPortions}
+                  keyboardType="numeric"
+                  placeholder="Porciones"
+                  placeholderTextColor={WARM_THEME.colors.textMuted}
+                  style={[styles.input, { width: 85 }]}
+                />
+                <TextInput
+                  value={recMinutes}
+                  onChangeText={setRecMinutes}
+                  keyboardType="numeric"
+                  placeholder="Min"
+                  placeholderTextColor={WARM_THEME.colors.textMuted}
+                  style={[styles.input, { width: 70 }]}
+                />
+              </View>
+              <TextInput
+                value={recIngredientsRaw}
+                onChangeText={setRecIngredientsRaw}
+                multiline
+                placeholder="Ingredientes (uno por línea)"
+                placeholderTextColor={WARM_THEME.colors.textMuted}
+                style={[styles.input, { minHeight: 68 }]}
+              />
+              <TextInput
+                value={recStepsRaw}
+                onChangeText={setRecStepsRaw}
+                multiline
+                placeholder="Pasos (uno por línea)"
+                placeholderTextColor={WARM_THEME.colors.textMuted}
+                style={[styles.input, { minHeight: 68 }]}
+              />
+              <TouchableOpacity onPress={handleAddRecipe} style={styles.actionBtn}>
+                <Text style={styles.actionBtnText}>Guardar receta</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {recipes.length === 0 ? (
+            <View style={styles.recipeCard}>
+              <Text style={styles.recTitle}>Todavía no hay recetas cargadas</Text>
+              <Text style={styles.stepLine}>
+                Tocá "Nueva receta" para empezar el recetario compartido de Mayetezi y Sebastián.
+              </Text>
+            </View>
+          ) : (
           <View style={styles.grid}>
-            {HOUSEHOLD_RECIPES.map((rec) => (
+            {recipes.map((rec) => (
               <View
                 key={rec.id}
                 style={[styles.recipeCard, { width: cardWidth as any }]}
@@ -241,6 +302,7 @@ export const RecetasView: React.FC<RecetasViewProps> = ({ layout }) => {
               </View>
             ))}
           </View>
+          )}
         </>
       )}
 

@@ -16,6 +16,14 @@ import {
   BentoSectionCardModel,
   UsageAnalyticsSummary,
 } from './domain/home-hub-aggregator.service';
+import { TrackedDeviceVitals } from '../dispositivos/domain/device-power.service';
+import { DeviceBatteryWidget } from '../dispositivos/DeviceBatteryWidget';
+import {
+  GoalCategory,
+  HomeUser,
+  SharedGoal,
+} from '../metas/domain/shared-goals.service';
+import { SharedGoalsCard } from '../metas/SharedGoalsCard';
 
 export interface HomeActivityItem {
   id: string;
@@ -28,9 +36,21 @@ export interface HomeActivityItem {
 
 interface InicioBentoViewProps {
   layout: ResponsiveLayoutProfile;
+  activeUser: HomeUser;
+  devices: TrackedDeviceVitals[];
+  onRefreshCurrentDevice: (deviceId: 'phone' | 'tablet') => Promise<void>;
+  onSyncDevices: () => Promise<void>;
+  goals: SharedGoal[];
+  onAddGoal: (goal: {
+    title: string;
+    category: GoalCategory;
+    targetAmount: number;
+    deadlineLabel?: string;
+  }) => void;
+  onContributeGoal: (goalId: string, amount: number, by: HomeUser) => void;
+  onDeleteGoal: (goalId: string) => void;
   bentoCards: BentoSectionCardModel[];
   usageAnalytics: UsageAnalyticsSummary;
-  weeklyBars: Array<{ day: string; primary: number; secondary: number; tertiary: number }>;
   recentActivity: HomeActivityItem[];
   onNavigateSection: (section: AppSectionId) => void;
   onQuickWaterAll: () => void;
@@ -41,9 +61,16 @@ interface InicioBentoViewProps {
 
 export const InicioBentoView: React.FC<InicioBentoViewProps> = ({
   layout,
+  activeUser,
+  devices,
+  onRefreshCurrentDevice,
+  onSyncDevices,
+  goals,
+  onAddGoal,
+  onContributeGoal,
+  onDeleteGoal,
   bentoCards,
   usageAnalytics,
-  weeklyBars,
   recentActivity,
   onNavigateSection,
   onQuickWaterAll,
@@ -76,6 +103,23 @@ export const InicioBentoView: React.FC<InicioBentoViewProps> = ({
       ]}
       showsVerticalScrollIndicator={false}
     >
+      {/* Multi-Device Battery & Live Location Widget */}
+      <DeviceBatteryWidget
+        devices={devices}
+        compact={layout.deviceClass === 'mobile'}
+        onRefreshCurrentDevice={onRefreshCurrentDevice}
+        onSyncAll={onSyncDevices}
+      />
+
+      {/* Shared Goals between Mayetezi & Sebastián */}
+      <SharedGoalsCard
+        goals={goals}
+        activeUser={activeUser}
+        onAddGoal={onAddGoal}
+        onContributeGoal={onContributeGoal}
+        onDeleteGoal={onDeleteGoal}
+      />
+
       {/* Quick Action Pills */}
       <ScrollView
         horizontal
@@ -87,7 +131,6 @@ export const InicioBentoView: React.FC<InicioBentoViewProps> = ({
           onPress={onQuickWaterAll}
           style={styles.quickPill}
         >
-          <Text style={styles.quickEmoji}>💧</Text>
           <Text style={styles.quickPillText}>Regar hoy</Text>
         </TouchableOpacity>
 
@@ -96,7 +139,6 @@ export const InicioBentoView: React.FC<InicioBentoViewProps> = ({
           onPress={onQuickCinemaScene}
           style={styles.quickPill}
         >
-          <Text style={styles.quickEmoji}>🎬</Text>
           <Text style={styles.quickPillText}>Modo Cine</Text>
         </TouchableOpacity>
 
@@ -105,8 +147,7 @@ export const InicioBentoView: React.FC<InicioBentoViewProps> = ({
           onPress={onQuickFeedFish}
           style={styles.quickPill}
         >
-          <Text style={styles.quickEmoji}>🐠</Text>
-          <Text style={styles.quickPillText}>Peces</Text>
+          <Text style={styles.quickPillText}>Alimentar peces</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -114,8 +155,7 @@ export const InicioBentoView: React.FC<InicioBentoViewProps> = ({
           onPress={onQuickExpense}
           style={styles.quickPill}
         >
-          <Text style={styles.quickEmoji}>➕</Text>
-          <Text style={styles.quickPillText}>Gasto</Text>
+          <Text style={styles.quickPillText}>Nuevo gasto</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -193,53 +233,24 @@ export const InicioBentoView: React.FC<InicioBentoViewProps> = ({
           <View style={styles.analyticsHeader}>
             <View>
               <Text style={styles.analyticsTitle}>
-                Analítica de Uso por Sección
+                Uso por sección
               </Text>
               <Text style={styles.analyticsSubtitle}>
-                {usageAnalytics.totalInteractions} acciones y eventos esta semana
+                {usageAnalytics.totalInteractions} acciones registradas
               </Text>
             </View>
             {usageAnalytics.mostActiveSection && (
               <View style={styles.topModuleBadge}>
                 <Text style={styles.topModuleText}>
-                  Top: {sectionNames[usageAnalytics.mostActiveSection]}
+                  Más usado: {sectionNames[usageAnalytics.mostActiveSection]}
                 </Text>
               </View>
             )}
           </View>
 
-          {/* Stacked Weekly Bars (Lun - Dom) */}
-          <View style={styles.barsChartArea}>
-            {weeklyBars.map((b) => (
-              <View key={b.day} style={styles.barColumn}>
-                <View style={styles.barTrack}>
-                  <View
-                    style={[
-                      styles.barSegmentTop,
-                      { height: `${Math.min(35, b.tertiary)}%` },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.barSegmentMid,
-                      { height: `${Math.min(35, b.secondary)}%` },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.barSegmentBase,
-                      { height: `${Math.min(45, b.primary)}%` },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.barDayLabel}>{b.day}</Text>
-              </View>
-            ))}
-          </View>
-
           {/* Module Share Breakdown */}
           <View style={styles.breakdownList}>
-            {usageAnalytics.breakdown.slice(0, 5).map((item) => (
+            {usageAnalytics.breakdown.slice(0, 6).map((item) => (
               <View key={item.sectionId} style={styles.breakdownRow}>
                 <Text style={styles.breakdownName}>
                   {sectionNames[item.sectionId]}
@@ -265,7 +276,7 @@ export const InicioBentoView: React.FC<InicioBentoViewProps> = ({
             layout.supportsMasterDetail && styles.analyticsColRight,
           ]}
         >
-          <Text style={styles.analyticsTitle}>Actividad Reciente del Hogar</Text>
+          <Text style={styles.analyticsTitle}>Actividad reciente</Text>
           <Text style={styles.analyticsSubtitle}>
             Eventos sincronizados entre módulos
           </Text>
@@ -284,7 +295,7 @@ export const InicioBentoView: React.FC<InicioBentoViewProps> = ({
                 <View style={styles.timelineBody}>
                   <Text style={styles.timelineTitle}>{act.title}</Text>
                   <Text style={styles.timelineMeta}>
-                    {act.sectionLabel} · {act.timeLabel}
+                    {act.sectionLabel} — {act.timeLabel}
                   </Text>
                 </View>
               </View>

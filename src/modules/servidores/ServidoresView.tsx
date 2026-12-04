@@ -117,15 +117,7 @@ export const ServidoresView: React.FC<ServidoresViewProps> = ({
 
   const pillWidth = layout.bentoColumns >= 3 ? '31.8%' : '48.2%';
   const proxmoxLive = bridgeStatus?.proxmoxReachable ?? proxmoxAwake;
-
-  const trafficHistory = [
-    { label: '08h', down: 34, up: 14 },
-    { label: '10h', down: 48, up: 18 },
-    { label: '12h', down: 72, up: 26 },
-    { label: '14h', down: 61, up: 22 },
-    { label: '16h', down: 84, up: 31 },
-    { label: '18h', down: 58, up: 20 },
-  ];
+  const vitals = bridgeStatus?.hostVitals;
 
   return (
     <ScrollView
@@ -221,7 +213,7 @@ export const ServidoresView: React.FC<ServidoresViewProps> = ({
       {showAuth && (
         <View style={styles.card}>
           <Text style={styles.nodeTitle}>
-            Autenticación Power Bridge (:3006 · {networkMode})
+            Autenticación Power Bridge (:3006 en {networkMode})
           </Text>
           <Text style={styles.ipLabel}>
             Necesaria para encender/apagar VMs de Proxmox y gestionar usuarios.
@@ -262,29 +254,37 @@ export const ServidoresView: React.FC<ServidoresViewProps> = ({
             <View style={styles.nodeHeader}>
               <View style={styles.nodeTitleRow}>
                 <View style={styles.greenDot} />
-                <Text style={styles.nodeTitle}>Raspberry Pi 4 (NodeR · ~5W)</Text>
+                <Text style={styles.nodeTitle}>Raspberry Pi 4 (NodeR)</Text>
               </View>
               <Text style={styles.ipLabel}>
-                {bridgeStatus?.online ? 'Power Bridge :3006 OK' : 'Modo Local'}
+                {bridgeStatus?.online ? 'Power Bridge :3006 en línea' : 'Sin conexión'}
               </Text>
             </View>
 
             <View style={styles.metricsStrip}>
               <View style={styles.metricBox}>
                 <Text style={styles.metricLabel}>CPU ARM</Text>
-                <Text style={styles.metricVal}>18%</Text>
+                <Text style={styles.metricVal}>
+                  {vitals ? `${vitals.cpuPercent}%` : '--'}
+                </Text>
               </View>
               <View style={styles.metricBox}>
                 <Text style={styles.metricLabel}>RAM</Text>
-                <Text style={styles.metricVal}>1.6 / 3.7 GB</Text>
+                <Text style={styles.metricVal}>
+                  {vitals ? `${vitals.ramUsedGb} / ${vitals.ramTotalGb} GB` : '--'}
+                </Text>
               </View>
               <View style={styles.metricBox}>
-                <Text style={styles.metricLabel}>SSD Limpio</Text>
-                <Text style={styles.metricVal}>8% (203G libres)</Text>
+                <Text style={styles.metricLabel}>SSD</Text>
+                <Text style={styles.metricVal}>
+                  {vitals ? `${vitals.diskPercent}% (${vitals.diskAvailGb}G libres)` : '--'}
+                </Text>
               </View>
               <View style={styles.metricBox}>
                 <Text style={styles.metricLabel}>Temp SoC</Text>
-                <Text style={styles.metricVal}>42°C</Text>
+                <Text style={styles.metricVal}>
+                  {vitals ? `${vitals.tempC}°C` : '--'}
+                </Text>
               </View>
             </View>
 
@@ -294,8 +294,7 @@ export const ServidoresView: React.FC<ServidoresViewProps> = ({
                   Modo Eco Nocturno ({bridgeStatus?.ecoSchedule || '23:00 a 11:00'})
                 </Text>
                 <Text style={styles.ecoSub}>
-                  Modo actual: {bridgeStatus?.ecoMode || 'day'} · Pausados:{' '}
-                  {bridgeStatus?.pausedCount ?? 0} · Always-On: DNS, NPM y Cámaras
+                  Estado: {bridgeStatus?.ecoMode || 'day'}, pausados: {bridgeStatus?.pausedCount ?? 0}. Siempre activos: DNS, NPM y Cámaras.
                 </Text>
               </View>
               <Switch
@@ -309,51 +308,48 @@ export const ServidoresView: React.FC<ServidoresViewProps> = ({
             </View>
           </View>
 
-          {/* Network Traffic Card from Home-Page-Server */}
+          {/* Network Perimeter Status */}
           <View style={styles.card}>
             <View style={styles.nodeHeader}>
               <View>
-                <Text style={styles.nodeTitle}>Tráfico & Perímetro de Red</Text>
+                <Text style={styles.nodeTitle}>Perímetro de red</Text>
                 <Text style={styles.ipLabel}>
-                  Archer C50 (192.168.0.1) + Malla Tailscale
+                  Archer C50 (192.168.0.1) y malla Tailscale
                 </Text>
               </View>
               <View style={styles.speedPill}>
-                <Text style={styles.speedPillText}>↓ 58.4 · ↑ 20.1 Mbps</Text>
+                <Text style={styles.speedPillText}>{networkMode}</Text>
               </View>
             </View>
 
-            <View style={styles.trafficBars}>
-              {trafficHistory.map((pt) => (
-                <View key={pt.label} style={styles.trafficCol}>
-                  <View style={styles.trafficPair}>
-                    <View
-                      style={[
-                        styles.downBar,
-                        { height: `${Math.min(100, pt.down)}%` },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.upBar,
-                        { height: `${Math.min(100, pt.up)}%` },
-                      ]}
-                    />
-                  </View>
-                  <Text style={styles.trafficLabel}>{pt.label}</Text>
-                </View>
-              ))}
+            <View style={styles.metricsStrip}>
+              <View style={styles.metricBox}>
+                <Text style={styles.metricLabel}>NodeR Tailscale</Text>
+                <Text style={styles.metricVal}>100.120.34.14</Text>
+              </View>
+              <View style={styles.metricBox}>
+                <Text style={styles.metricLabel}>Power Bridge</Text>
+                <Text style={styles.metricVal}>
+                  {bridgeStatus?.online ? 'Activo' : 'Sin respuesta'}
+                </Text>
+              </View>
+              <View style={styles.metricBox}>
+                <Text style={styles.metricLabel}>Proxmox VE</Text>
+                <Text style={styles.metricVal}>
+                  {proxmoxLive ? 'En línea' : 'En espera'}
+                </Text>
+              </View>
             </View>
 
             <View style={styles.quickFooterRow}>
               <Text style={styles.ipLabel}>
-                Proxmox VE (`jj`): {proxmoxLive ? '🟢 En línea' : '🟡 En espera / Eco'}
+                Servicios registrados: {services.length}
               </Text>
               <TouchableOpacity
                 onPress={() => setSubTab('proxmox')}
                 style={styles.linkBtn}
               >
-                <Text style={styles.linkBtnText}>Ver las 7 VMs →</Text>
+                <Text style={styles.linkBtnText}>Ver las 7 VMs</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -366,7 +362,7 @@ export const ServidoresView: React.FC<ServidoresViewProps> = ({
           <View style={styles.nodeHeader}>
             <View>
               <Text style={styles.nodeTitle}>
-                Servidor Proxmox VE (`jj` · i5-8400 · 16GB · GTX 1650S)
+                Proxmox VE (jj — i5-8400, 16GB, GTX 1650S)
               </Text>
               <Text style={styles.ipLabel}>
                 {networkMode === 'Tailscale'
@@ -404,14 +400,13 @@ export const ServidoresView: React.FC<ServidoresViewProps> = ({
                   />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.vmName}>
-                      {vm.type} {vm.vmid} · {vm.name}
+                      {vm.type} {vm.vmid} — {vm.name}
                     </Text>
                     <Text style={styles.vmRole}>{vm.role}</Text>
                     <Text style={styles.vmMeta}>
-                      {vm.os} ·{' '}
-                      {networkMode === 'Tailscale'
+                      {vm.os} ({networkMode === 'Tailscale'
                         ? vm.tailscaleEndpoint
-                        : vm.lanEndpoint}
+                        : vm.lanEndpoint})
                     </Text>
                   </View>
                 </View>

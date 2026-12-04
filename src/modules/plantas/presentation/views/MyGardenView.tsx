@@ -38,10 +38,10 @@ export const MyGardenView: React.FC<MyGardenViewProps> = ({
   }, [plants]);
 
   const owners: { id: string; label: string; icon: string }[] = [
-    { id: 'Todos', label: 'Todos', icon: '👥' },
-    { id: 'AMBOS', label: 'De los dos', icon: '❤️' },
-    { id: 'SOFI', label: 'Sofi', icon: '👧' },
-    { id: 'ALEX', label: 'Alex', icon: '👦' },
+    { id: 'Todos', label: 'Todos', icon: '' },
+    { id: 'AMBOS', label: 'De los dos', icon: '' },
+    { id: 'SOFI', label: 'Mayetezi', icon: '' },
+    { id: 'ALEX', label: 'Sebastián', icon: '' },
   ];
 
   const filteredPlants = useMemo(() => {

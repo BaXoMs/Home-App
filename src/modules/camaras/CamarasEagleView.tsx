@@ -51,13 +51,13 @@ export const CamarasEagleView: React.FC<CamarasEagleViewProps> = ({
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
   const [frameTick, setFrameTick] = useState<number>(Date.now());
 
-  const [cameras, setCameras] = useState<EagleCamera[]>(FALLBACK_EAGLE_CAMERAS);
-  const [alerts, setAlerts] = useState<EagleAlert[]>(FALLBACK_EAGLE_ALERTS);
+  const [cameras, setCameras] = useState<EagleCamera[]>([]);
+  const [alerts, setAlerts] = useState<EagleAlert[]>([]);
   const [alertFilter, setAlertFilter] = useState<'todas' | 'persona' | 'mascota' | 'vehiculo'>('todas');
   const [liveConnected, setLiveConnected] = useState<boolean>(Boolean(eagleApiClient.getToken()));
 
-  const [selectedCamId, setSelectedCamId] = useState<string>('cam_wonsdar_balcon');
-  const [ptzStatus, setPtzStatus] = useState<string>('Toque corto: paso fino · Mantener: giro fluido 360°');
+  const [selectedCamId, setSelectedCamId] = useState<string>('');
+  const [ptzStatus, setPtzStatus] = useState<string>('Toque corto: paso fino. Mantener: giro fluido.');
 
   // Critical Zone Editor State
   const [zoneName, setZoneName] = useState('Acceso Principal');

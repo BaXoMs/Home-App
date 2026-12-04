@@ -104,13 +104,13 @@ export const HydrationTrafficLight: React.FC<HydrationTrafficLightProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#144637',
+    backgroundColor: '#2D5A46',
     borderRadius: 24,
     padding: 16,
     marginHorizontal: 16,
     marginTop: 12,
     borderWidth: 1,
-    borderColor: 'rgba(6, 78, 59, 0.4)',
+    borderColor: 'rgba(45, 90, 70, 0.35)',
   },
   topRow: {
     flexDirection: 'row',
@@ -121,18 +121,18 @@ const styles = StyleSheet.create({
   greeting: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#D1FAE5',
+    color: '#E6F4EC',
   },
   seasonButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(6, 78, 59, 0.8)',
+    backgroundColor: 'rgba(28, 62, 47, 0.85)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 16,
     gap: 4,
     borderWidth: 1,
-    borderColor: 'rgba(52, 211, 153, 0.3)',
+    borderColor: 'rgba(167, 243, 208, 0.28)',
   },
   seasonIcon: {
     fontSize: 12,

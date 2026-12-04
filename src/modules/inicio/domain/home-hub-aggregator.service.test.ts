@@ -10,7 +10,7 @@ describe('HomeHubAggregatorService', () => {
     domotica: { activeLights: 4, activeScene: 'Tarde Cálida' },
     finanzas: { budgetUsedPercent: 68, availableAmount: 6400, nextDueLabel: 'Internet · Día 5' },
     recetas: { featuredRecipe: 'Panqué de Plátano', pausedForUpdates: true },
-    mantenimiento: { nextTaskTitle: 'Filtro acuario', assignedTo: 'Sofi', pendingCount: 2 },
+    mantenimiento: { nextTaskTitle: 'Filtro acuario', assignedTo: 'Mayetezi', pendingCount: 2 },
     camaras: { onlineCameras: 7, totalCameras: 7, lastEventLabel: 'Sin alertas críticas' },
   };
 
